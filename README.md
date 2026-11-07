@@ -16,18 +16,21 @@ We transmit RM codes over two-state **Gilbert–Elliott** burst-noise channels.
 We decode them with the PKCR transmitter and RPA, with simpler RPA variants,
 and with a **BCJR/turbo-equalization baseline** that tracks the channel state.
 The comparison is block error rate (BLER) against code rate, alongside the
-channel's information rates.
+channel's information rates. [Extension 1](#extension-1-more-states-longer-codes)
+repeats the study on fading and intersymbol-interference channels with up to
+16 states, and on codes up to n = 2048.
 
 Everything is written from scratch in Python (NumPy + Numba): RM codes, RPA and
-Simplified RPA, Chase-list decoding, an exact ML decoder for small codes, a
-general FSC simulator, BCJR, the PKCR scrambling front end, the turbo
-equalizer, information-rate estimators, and a parallel Monte Carlo harness.
-The 90 unit tests check the decoders and channel algorithms against brute force.
+Simplified RPA, Chase-list and automorphism-ensemble decoding, an exact ML
+decoder for small codes, a general FSC simulator, BCJR, the PKCR scrambling
+front end, the turbo equalizer, information-rate estimators, an exact
+error-count model, and a parallel Monte Carlo harness. The 108 unit tests
+check the decoders and channel algorithms against brute force.
 
-> **Scope.** This is part (ii), implementation and experiments, of a course
-> project on extending RPA decoding to finite-state channels. The planned
-> extension to channels with three or more states and longer codes is not yet
-> included.
+> **Scope.** This covers part (ii) of a course project on extending RPA
+> decoding to finite-state channels, which is the implementation and the
+> experiments. It also covers extension 1: channels with three or more states,
+> and longer codes ([`docs/extension1.md`](docs/extension1.md)).
 
 ---
 
@@ -35,6 +38,7 @@ The 90 unit tests check the decoders and channel algorithms against brute force.
 
 - [Main result](#main-result)
 - [Key findings](#key-findings)
+- [Extension 1: more states, longer codes](#extension-1-more-states-longer-codes)
 - [What is implemented](#what-is-implemented)
 - [Experiments and figures](#experiments-and-figures)
 - [Setup and reproduction](#setup-and-reproduction)
@@ -170,6 +174,85 @@ recovers the memory gain only slowly as b grows. With b = 4, C_4 recovers 57%
 of C_sym − C_iid; b = 16 recovers 89%. Exploiting this needs symbol-level
 (block-MAP) decoding, which RPA does not do.
 
+## Extension 1: more states, longer codes
+
+The first extension asks whether the trick of turning channel memory into an
+effectively memoryless channel keeps working as the state space and the block
+length grow. It adds:
+
+* **two families of finite-state channels with 2–16 states.** One is
+  Rayleigh-fading Markov channels, where the state ignores the input. The
+  other is partial-response ISI channels (dicode, PR4, EPR4, E²PR4), where the
+  state is the last inputs.
+* **codes up to n = 2048**, decoded by RPA for order r ≤ 3 and by Simplified
+  RPA with a 4-member automorphism ensemble for r ≥ 4.
+* **two analytic tools.** One gives the interleaving depth the PKCR
+  construction needs. The other is an exact model of the error count that a
+  memoryless decoder sees after interleaving.
+
+The full write-up is [`docs/extension1.md`](docs/extension1.md), and every
+table is in [`results/ext1_summary.md`](results/ext1_summary.md).
+
+![Effective length](results/figures/ext1_effective_length.png)
+
+**Findings**
+
+1. **On fading channels, interleaving makes each symbol memoryless, but not
+   the frame.**
+   * After interleaving, the error pattern is uniformly random given its
+     weight W. The weight itself keeps the memory:
+     Var(W) ≈ D·nε̄(1 − ε̄), where the dispersion index D is computed from
+     the state chain.
+   * The model BLER = Σ_w Pr(W = w)·f(w) uses the exact law of W and f(w),
+     the decoder's failure rate on random weight-w patterns. It falls
+     inside the 95% interval at all 58 simulated points with a block error,
+     and within ±12% at the 53 points with at least 10.
+2. **So the interleaved channel behaves like the memoryless one at length
+   n/D.**
+   * For an ideal rate-½ threshold decoder, the curves collapse when
+     plotted against n/D (figure above).
+   * A Rayleigh channel with 8 states (D = 16.3) at n = 2048 has the BLER
+     of the memoryless BSC at n = 128.
+   * The trick works in the limit of long codes, but costs a factor D in
+     length.
+3. **Growing the state space at fixed fading physics grows D, roughly as
+   2K, and the BLER with it.**
+   * For RM(3,7) after interleaving, BLER is 5.8e-2 at K = 2, 0.13 at
+     K = 4 and 0.19 at K = 16. On the memoryless BSC(0.05) it is 7.8e-3.
+   * Channels with the same D have the same BLER, whatever their K or
+     mixing rate.
+   * Turbo equalization helps at most 1.4×. Once a frame is shorter than
+     the mixing time, even a genie that knows the state helps little.
+4. **On ISI channels the trick needs an equalizer, and its loss grows with
+   the memory.**
+   * Interleaving alone fails: C_iid falls from 0.355 for dicode to 0.059
+     for E²PR4.
+   * Interleaving plus one BCJR pass works below C_BCJR. That rate falls
+     from 0.74 to 0.58 as the number of states grows from 2 to 16, and
+     RM(3,7) goes from 9.8e-3 to 0.27.
+   * Turbo equalization gains 1.6–3.6×, while the matched-filter genie
+     stays error-free.
+5. **PKCR's construction does not reach practical lengths.**
+   * On the fading channels, the interleaving depth it needs leaves
+     sub-codes of 4–16 bits at n = 1024.
+   * With joint decoding it is the worst receiver on every channel and at
+     every length.
+   * On ISI channels its scrambling hurts. Without scrambling, blocks
+     longer than the channel memory help: RM(2,7) on EPR4 goes from 0.93 at
+     b = 2 to 3.8e-2 at b = 8. One BCJR pass is still far better
+     (< 1.8e-4).
+6. **From n = 1024 the decoder, not the channel, limits the simulations.**
+   * RPA (r ≤ 3) fails within 3% of the BSC capacity crossover up to
+     n = 512.
+   * The order-4/5 decoder falls to half of the crossover at n = 2048,
+     where the ML lower bound is zero at every point.
+   * Conclusions for long codes therefore come from the count model, which
+     separates the channel from the decoder.
+
+![Growing the state space of a fading channel](results/figures/ext1_state_space_fading.png)
+
+![Error-count model](results/figures/ext1_countmodel.png)
+
 ## What is implemented
 
 ```mermaid
@@ -188,16 +271,17 @@ flowchart LR
 
 | Module | Contents |
 |---|---|
-| `rm.py` | RM(r, m) generator and parity-check matrices, encoding, Reed majority-logic decoding, PKCR `(u, z, w)` interleave positions |
+| `rm.py` | RM(r, m) generator and parity-check matrices, encoding, Reed majority-logic decoding, PKCR `(u, z, w)` interleave positions, random affine automorphisms |
 | `fht.py` | fast Hadamard transform and the exact ML decoder for RM(1, m) |
 | `rpa.py` | soft RPA ([YA] Alg. 3/4/9) and Simplified RPA ([YA] Sec. V) for r ≥ 4, Numba kernels |
-| `decoders.py` | `RPADecoder`: automatic variant choice, Chase list ([YA] Alg. 5), soft-in/soft-out (SISO) outputs for turbo |
+| `decoders.py` | `RPADecoder`: automatic variant choice, Chase list ([YA] Alg. 5), automorphism-ensemble decoding [GEECB], soft-in/soft-out (SISO) outputs for turbo |
 | `ml.py` | exact ML by coset enumeration (Gray code + FHT), for validation |
-| `channels.py` | general FSC tensor `P[s, x, y, s']`, simulation, stationary law; Gilbert–Elliott presets |
+| `channels.py` | general FSC tensor `P[s, x, y, s']`, simulation, stationary law; Gilbert–Elliott presets; Rayleigh-fading FSMCs [WM]; quantized partial-response ISI channels; memoryless equivalents |
 | `bcjr.py` | forward–backward with priors (extrinsic LLRs), exact sequence log-likelihood |
 | `scrambling.py`, `frontends.py` | random GL(b, 2) affine block scrambling; exact block-channel front end |
-| `receivers.py` | the receivers compared, turbo equalization, per-frame simulation |
+| `receivers.py` | the receivers compared, turbo equalization, genies (true state; other inputs known), per-frame simulation |
 | `capacity.py` | C_iid, C_b (exact), C_sym (Monte Carlo forward recursion), C_CSI |
+| `analysis.py` | mixing and PKCR-depth bounds, exact error-count law Pr(W = w), dispersion index D, f(w) estimation, count-model BLER |
 | `montecarlo.py` | parallel, resumable Monte Carlo with Clopper–Pearson intervals |
 
 **The turbo-equalization baseline.**
@@ -274,7 +358,7 @@ Requires Python ≥ 3.11.
 python3 -m venv .venv
 ./.venv/bin/pip install -r requirements.txt
 ./.venv/bin/pip install -e ".[dev]"
-./.venv/bin/python -m pytest            # 90 tests, about 1 minute
+./.venv/bin/python -m pytest            # 108 tests, about 1 minute
 ```
 
 The results were produced with Python 3.15, NumPy 2.5, Numba 0.68, SciPy 1.18
@@ -293,6 +377,14 @@ recomputes it. To regenerate only the figures and `results/summary.md`, run:
 
 ```bash
 ./.venv/bin/python scripts/plot_results.py
+```
+
+**Extension 1** has its own driver. It takes about 5.5 hours on the same
+machine and resumes the same way:
+
+```bash
+./experiments/run_ext1.sh     # X1, X2, X3, X4, then the plots
+./.venv/bin/python scripts/plot_ext1.py   # figures and results/ext1_summary.md only
 ```
 
 **Minimal API example:**
@@ -324,10 +416,13 @@ print(run_frames(rx, 200, rng))   # frames, errors, ML lower-bound counts, ...
 ```
 src/rmfsc/          library (see the module table above)
 tests/              unit tests (pytest)
-experiments/        E0–E4 scripts, shared settings (common.py), run_all.sh
+experiments/        E0–E4 scripts, shared settings (common.py), run_all.sh;
+                    extension 1: X1–X4 scripts, ext1_common.py, run_ext1.sh
 scripts/            plot_results.py: figures and results/summary.md
-results/            raw results (*.json), summary.md, figures/
+                    plot_ext1.py: extension figures and results/ext1_summary.md
+results/            raw results (*.json), summary.md, ext1_summary.md, figures/
 docs/method.md      implementation details, conventions, deviations, MC methodology
+docs/extension1.md  extension 1: channels, analytic tools, decoders, results
 ```
 
 ## Deviations from the papers
@@ -346,6 +441,9 @@ The full list, with the reasons, is in [`docs/method.md`](docs/method.md).
 * **ML lower bound:** Ye and Abbe's criterion, with the memoryless metric
   replaced by the exact FSC likelihood. Exact likelihood ties count ½. Ties
   are common on the BSC and absent on the Gilbert–Elliott channels.
+* **Extension 1, order r ≥ 4:** Simplified RPA with an ensemble of 4 random
+  affine automorphisms [GEECB] replaces full RPA, which is too slow from
+  n = 512. It is far from ML from n = 1024 ([`docs/extension1.md`](docs/extension1.md) §7.7).
 
 ## References
 
@@ -360,3 +458,11 @@ The full list, with the reasons, is in [`docs/method.md`](docs/method.md).
   turbo-equalization," *Eur. Trans. Telecommun.*, 6(5):507–511, 1995.
 * M. Mushkin, I. Bar-David, "Capacity and coding for the Gilbert–Elliott
   channels," *IEEE Trans. Inf. Theory*, 35(6):1277–1290, 1989.
+* **[GEECB]** M. Geiselhart, A. Elkelesh, M. Ebada, S. Cammerer, S. ten Brink,
+  "Automorphism ensemble decoding of Reed–Muller codes," *IEEE Trans.
+  Commun.*, 69(10):6424–6438, 2021.
+* **[WM]** H. S. Wang, N. Moayeri, "Finite-state Markov channel — a useful
+  model for radio communication channels," *IEEE Trans. Veh. Technol.*,
+  44(1):163–171, 1995.
+* Q. Zhang, S. A. Kassam, "Finite-state Markov model for Rayleigh fading
+  channels," *IEEE Trans. Commun.*, 47(11):1688–1692, 1999.

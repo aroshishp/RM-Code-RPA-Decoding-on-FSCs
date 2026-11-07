@@ -110,10 +110,58 @@ def dispersion_index(fsc: FSC) -> float:
     return 1.0 + 2.0 * cov_sum / (ebar * (1.0 - ebar))
 
 
+def _logit(p):
+    p = np.clip(np.asarray(p, float), 1e-15, 1 - 1e-15)
+    return np.log(p / (1 - p))
+
+
+def fw_curve(w: np.ndarray, errors: np.ndarray, frames: np.ndarray, n: int) -> np.ndarray:
+    """f(w) for w = 0..n from failure counts on a grid of weights.
+
+    * From the smallest weight w1 with an observed failure upwards: the empirical rates,
+      interpolated linearly in logit scale (a zero-failure point above w1 enters with
+      half a pseudo-failure).  Above the grid f = 1.
+    * Below w1 (the unobserved tail): logit f falls linearly from w1 with the slope of
+      the first two failure points, steepened where needed so that the curve predicts
+      at most half a failure at every zero-failure grid point below w1.
+
+    The result is made non-decreasing in w.
+    """
+    w, e, F = (np.asarray(a, float) for a in (w, errors, frames))
+    o = np.argsort(w)
+    w, e, F = w[o], e[o], F[o]
+    hit = e > 0
+    if not hit.any():
+        raise ValueError("f(w) needs at least one grid point with a failure")
+    w1 = w[hit].min()
+    up = w >= w1
+    fu = np.where(e[up] > 0, e[up] / F[up], 0.5 / F[up])
+    lu = _logit(fu)
+    ww = np.arange(n + 1, dtype=float)
+    lg = np.interp(ww, w[up], lu)
+    s = 0.0
+    if hit.sum() > 1:
+        w2 = np.sort(w[hit])[1]
+        j1, j2 = np.nonzero(w == w1)[0][0], np.nonzero(w == w2)[0][0]
+        s = max(0.0, (_logit(e[j2] / F[j2]) - _logit(e[j1] / F[j1])) / (w2 - w1))
+    zero = ~up                          # all zero-failure points below w1
+    if zero.any():
+        need = (lu[0] - _logit(0.5 / F[zero])) / (w1 - w[zero])
+        s = max(s, float(need.max()))
+    low = ww < w1
+    lg[low] = lu[0] + s * (ww[low] - w1)
+    f = 1.0 / (1.0 + np.exp(-lg))
+    f[ww > w.max()] = 1.0
+    return np.maximum.accumulate(f)
+
+
 def predict_bler(pmf: np.ndarray, w_grid: np.ndarray, f_grid: np.ndarray) -> float:
     """sum_w Pr(W = w) f(w), with f interpolated (in logit scale) between grid points.
 
-    Below the grid f is taken as f(w_min) scaled down geometrically; above it, 1.
+    Below the grid the logit of f is extrapolated linearly, with the slope from the first
+    grid point to the next grid point with a larger value; above the grid f = 1.  Pass
+    only grid points with observed failures: a zero-failure point carries no estimate of
+    f (only an upper bound), and a pseudo-count there would put a floor under the result.
     """
     w = np.arange(len(pmf))
     fc = np.clip(np.asarray(f_grid, float), 1e-12, 1 - 1e-12)
@@ -121,8 +169,9 @@ def predict_bler(pmf: np.ndarray, w_grid: np.ndarray, f_grid: np.ndarray) -> flo
     lw = np.interp(w, w_grid, logit, left=np.nan, right=np.nan)
     f = 1.0 / (1.0 + np.exp(-lw))
     lo = w < w_grid[0]
-    if lo.any():                    # extrapolate with the slope of the first two grid points
-        slope = (logit[1] - logit[0]) / (w_grid[1] - w_grid[0]) if len(w_grid) > 1 else 0.0
+    if lo.any():                    # extrapolate with the slope up to the next larger grid value
+        up = np.nonzero(logit > logit[0])[0]
+        slope = (logit[up[0]] - logit[0]) / (w_grid[up[0]] - w_grid[0]) if up.size else 0.0
         f[lo] = 1.0 / (1.0 + np.exp(-(logit[0] + slope * (w[lo] - w_grid[0]))))
     f[w > w_grid[-1]] = 1.0
     return float(np.sum(pmf * f))

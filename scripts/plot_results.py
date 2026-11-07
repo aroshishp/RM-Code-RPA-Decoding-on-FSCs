@@ -63,21 +63,27 @@ def yval(pt):
     return (pt["bler"], True) if pt["errors"] > 0 else (pt["bler_hi"], False)
 
 
-def plot_series(ax, xs, pts, style, label=None, errorbars=True):
+def plot_series(ax, xs, pts, style, label=None, errorbars=True, bridge=True):
+    """BLER points with 95% CIs.  Lines join measured points only; zero-error points are
+    upper bounds (hollow).  ``bridge=False`` breaks the line at a zero-error point instead
+    of drawing it across."""
     xs = np.asarray(xs, float)
     ys = np.array([yval(p)[0] for p in pts])
     solid = np.array([yval(p)[1] for p in pts])
     kw = dict(color=style["color"], ls=style.get("ls", "-"), lw=1.6)
-    # lines join measured points only; zero-error points are upper bounds (hollow)
-    ax.plot(xs[solid], ys[solid], **kw, label=None)
+    if bridge:
+        ax.plot(xs[solid], ys[solid], **kw, label=None)
+    else:
+        ax.plot(xs, np.where(solid, ys, np.nan), **kw, label=None)
     if errorbars:
         lo = np.array([p["bler_lo"] for p in pts])
         hi = np.array([p["bler_hi"] for p in pts])
         ax.vlines(xs[solid], lo[solid], hi[solid], color=style["color"], lw=0.8, alpha=0.6)
-    ax.plot(xs[solid], ys[solid], ls="none", marker=style["marker"], color=style["color"],
+    mk = dict(marker=style["marker"], ms=style.get("ms", plt.rcParams["lines.markersize"]))
+    ax.plot(xs[solid], ys[solid], ls="none", **mk, color=style["color"],
             mec=SURFACE, mew=1.0, label=label)
     if (~solid).any():
-        ax.plot(xs[~solid], ys[~solid], ls="none", marker=style["marker"], mfc="none",
+        ax.plot(xs[~solid], ys[~solid], ls="none", **mk, mfc="none",
                 mec=style["color"], mew=1.2)
 
 

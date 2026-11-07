@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from rmfsc import RMCode, RPADecoder
-from rmfsc.analysis import (dispersion_index, error_count_pmf, mixing_tv, pkcr_depth,
+from rmfsc.analysis import (dispersion_index, error_count_pmf, fw_curve, mixing_tv, pkcr_depth,
                             pkcr_tv_bound, predict_bler)
 from rmfsc.bcjr import bcjr_extrinsic, loglik
 from rmfsc.capacity import iid_rate, sym_capacity
@@ -119,6 +119,26 @@ def test_predict_bler_reduces_to_binomial_average():
     f = 1 / (1 + np.exp(-(wg - 12) / 2))
     exact = np.sum(pmf * 1 / (1 + np.exp(-(np.arange(65) - 12) / 2)))
     assert abs(predict_bler(pmf, wg, f) - exact) < 1e-3
+
+
+def test_fw_curve_tail_respects_zero_failure_points():
+    # a bounded-distance-like cliff: no failures up to w = 3, then 55% at w = 4
+    w = np.array([1, 2, 3, 4, 5, 6, 7])
+    e = np.array([0, 0, 0, 2206, 3522, 3933, 4000])
+    F = np.array([20000, 20000, 20000, 4000, 4000, 4000, 4000])
+    f = fw_curve(w, e, F, 32)
+    assert np.all(np.diff(f) >= 0)
+    assert np.allclose(f[4:8], e[3:] / F[3:])            # observed rates kept
+    assert f[3] <= 0.5 / 20000 * (1 + 1e-9)               # at most half a failure expected
+    assert np.all(f[8:] == 1.0)
+    # gradual tail: the slope of the first two failure points is kept
+    w = np.array([30, 33, 36, 39, 42, 45])
+    e = np.array([0, 0, 0, 1, 7, 170])
+    F = np.array([1875, 1875, 1875, 1875, 1875, 1500])
+    f = fw_curve(w, e, F, 512)
+    lg = {k: np.log(f[k] / (1 - f[k])) for k in (36, 39)}
+    slope = (np.log(7 / 1868) - np.log(1 / 1874)) / 3
+    assert abs((lg[39] - lg[36]) / 3 - slope) < 1e-9
 
 
 # ------------------------------------------------------- automorphism ensembles
