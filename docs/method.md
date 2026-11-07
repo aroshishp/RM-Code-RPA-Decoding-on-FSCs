@@ -211,6 +211,21 @@ lower bound on the block error rate of ML decoding for the same transmitter on
 the real channel with memory. This is [YA]'s method with the memoryless metric
 replaced by the true FSC likelihood.
 
+**Ties.** If `Pr(y | tx(ĉ)) = Pr(y | tx(c))` exactly, an ML decoder that breaks
+ties at random fails only with probability ≥ ½. Each tie therefore counts ½ in
+the reported bound: `ml_lb = (#{≥} − ½·#{=}) / frames`. Raw counts are stored
+as `ml_lb_errors` (≥, ties included) and `ml_lb_ties`. Ties dominate on the
+BSC, where likelihoods depend only on Hamming distance. For RM(3,7) at
+p = 0.04, 26 of 28 qualifying frames were ties. On the GE channels no ties
+occurred in a check of 4000 frames (38 qualifying events). The E2–E4 runs
+predate the tie counter, and their bounds use the ≥ count.
+
+**Different transmitters have different ML performance.** The bound applies
+to the transmitter the receiver used. Natural-order receivers (naive and PKCR)
+bound ML for natural-order transmission. The interleaved receivers share one
+fixed interleaver, so their bounds all apply to that interleaved system, and
+the largest of them is the tightest.
+
 ## 7. Information rates (`capacity.py`)
 
 * `C_iid`: I(X;Y) of the stationary-average memoryless channel W̄, equal to

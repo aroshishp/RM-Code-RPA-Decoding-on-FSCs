@@ -18,10 +18,12 @@ from rmfsc.montecarlo import MCRunner, clopper_pearson
 from rmfsc.receivers import Scheme
 from rmfsc.rm import RMCode
 
-BSC_GRID = {(2, 7): [0.06, 0.07, 0.08, 0.09, 0.10, 0.11, 0.12],
-            (3, 7): [0.02, 0.025, 0.03, 0.035, 0.04, 0.05, 0.06],
-            (2, 8): [0.08, 0.09, 0.10, 0.11, 0.12, 0.13, 0.14],
-            (3, 8): [0.04, 0.045, 0.05, 0.055, 0.06, 0.07, 0.08]}
+# Grids chosen so that each code sees BLER between ~1e-4 and ~1e-1 (a first pass
+# with lower p gave zero errors in 5e4 frames for RM(2,8) up to p = 0.14).
+BSC_GRID = {(2, 7): [0.11, 0.12, 0.13, 0.14, 0.15, 0.16],
+            (3, 7): [0.03, 0.035, 0.04, 0.05, 0.06, 0.07],
+            (2, 8): [0.15, 0.16, 0.17, 0.18, 0.19, 0.20],
+            (3, 8): [0.08, 0.09, 0.10, 0.11]}
 
 
 def awgn_part():
@@ -47,8 +49,9 @@ def awgn_part():
 
 
 if __name__ == "__main__":
-    res = {"awgn_rm26": awgn_part()}
-    (RESULTS / "e0_validation.json").write_text(json.dumps(res, indent=1))
+    awgn_file = RESULTS / "e0_validation.json"
+    if not awgn_file.exists():   # resumable, like the BSC part
+        awgn_file.write_text(json.dumps({"awgn_rm26": awgn_part()}, indent=1))
     store = ResultStore("e0_bsc")
     sch = Scheme("RPA", "memoryless")
     with MCRunner() as mc:
@@ -59,6 +62,7 @@ if __name__ == "__main__":
                 if store.has(key):
                     continue
                 pt = mc.run_point(sch, r, m, chan, seed=stable_seed(key), verbose=True,
-                                  target_errors=100, max_frames=50_000,
+                                  target_errors=100,
+                                  max_frames=20_000 if m == 8 and r == 3 else 50_000,
                                   chunk=50 if m == 8 and r == 3 else 500, batch=50)
                 store.add(key, pt, tag="bsc", p=p)

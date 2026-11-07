@@ -234,13 +234,20 @@ def run_frames(rx: Receiver, B: int, rng: np.random.Generator, ml_lb: bool = Tru
            "channel_flips": int((x != y).sum())}
     wrong = np.flatnonzero(err)
     res["undetected"] = int(code.is_codeword(ch[wrong]).sum()) if wrong.size else 0
-    res["ml_lb"] = 0
+    # ML lower bound (Ye--Abbe): a decoded codeword at least as likely as the
+    # transmitted one.  ``ml_lb`` counts ">=" events, ``ml_ties`` the subset
+    # with equal likelihood; an ML decoder with random tie-breaking fails on a
+    # tie with probability >= 1/2, so the rigorous bound is ml_lb - ml_ties/2.
+    res["ml_lb"] = res["ml_ties"] = 0
     if ml_lb and wrong.size:
         cw = wrong[code.is_codeword(ch[wrong])]
         if cw.size:
             sub_side = None if side is None else tuple(a[cw] for a in side)
             xh = rx.transmit_map(ch[cw], sub_side)
-            res["ml_lb"] = int((loglik(fsc, xh, y[cw]) >= loglik(fsc, x[cw], y[cw])).sum())
+            ll_hat, ll_true = loglik(fsc, xh, y[cw]), loglik(fsc, x[cw], y[cw])
+            tie = np.abs(ll_hat - ll_true) <= 1e-9 * np.maximum(1.0, np.abs(ll_true))
+            res["ml_lb"] = int(((ll_hat >= ll_true) | tie).sum())
+            res["ml_ties"] = int(tie.sum())
     if "iters" in info:
         res["iter_sum"] = int(info["iters"].sum())
     return res

@@ -131,7 +131,10 @@ class MCRunner:
             "rate": RMCode(r, m).rate, "channel": chan,
             "frames": F, "errors": E, "bler": E / F, "bler_lo": lo, "bler_hi": hi,
             "ber": tot["bit_errors"] / (F * (1 << m)),
-            "ml_lb_errors": int(tot.get("ml_lb", 0)), "ml_lb": tot.get("ml_lb", 0) / F,
+            # ml_lb_errors counts ">=" events (ties included, as in Ye--Abbe);
+            # ml_lb is the rigorous bound with each tie weighted 1/2.
+            "ml_lb_errors": int(tot.get("ml_lb", 0)), "ml_lb_ties": int(tot.get("ml_ties", 0)),
+            "ml_lb": (tot.get("ml_lb", 0) - 0.5 * tot.get("ml_ties", 0)) / F,
             "undetected": int(tot.get("undetected", 0)),
             "channel_flip_rate": tot["channel_flips"] / (F * (1 << m)),
             "cpu_ms_per_frame": 1e3 * tot["cpu_seconds"] / F,
