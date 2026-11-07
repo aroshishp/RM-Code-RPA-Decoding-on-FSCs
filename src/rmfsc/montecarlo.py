@@ -18,12 +18,23 @@ from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 import numpy as np
 from scipy.stats import beta as beta_dist
 
-from .channels import FSC, fading_bsc, ge_from_stats, gilbert_elliott
+from .channels import (FSC, PR_TARGETS, fading_bsc, fsmc_rayleigh, ge_from_stats,
+                       gilbert_elliott, isi_awgn, memoryless_equivalent)
 from .receivers import Receiver, Scheme, run_frames
 from .rm import RMCode
 
+_CHAN_CACHE: dict[str, FSC] = {}
+
 
 def channel_from_spec(spec: dict) -> FSC:
+    """Build a channel from a JSON-able spec (cached: some presets integrate numerically)."""
+    key = json.dumps(spec, sort_keys=True)
+    if key not in _CHAN_CACHE:
+        _CHAN_CACHE[key] = _build_channel(spec)
+    return _CHAN_CACHE[key]
+
+
+def _build_channel(spec: dict) -> FSC:
     t = spec["type"]
     if t == "ge":
         return gilbert_elliott(spec["p_gb"], spec["p_bg"], spec["eps_g"], spec["eps_b"])
@@ -31,6 +42,14 @@ def channel_from_spec(spec: dict) -> FSC:
         return ge_from_stats(spec["pi_b"], spec["burst"], spec["eps_g"], spec["eps_b"])
     if t == "fading_bsc":
         return fading_bsc(spec["Phi"], spec["eps"])
+    if t == "fsmc":
+        return fsmc_rayleigh(spec["K"], spec["snr_db"], spec["fd_t"])
+    if t == "isi":
+        taps = PR_TARGETS[spec["target"]] if "target" in spec else spec["taps"]
+        return isi_awgn(taps, spec["snr_db"], levels=spec.get("levels", 16),
+                        name=spec.get("target", "ISI"))
+    if t == "memoryless":                    # same per-use marginals as spec["base"], no memory
+        return memoryless_equivalent(channel_from_spec(spec["base"]))
     if t == "fsc":
         return FSC(np.asarray(spec["P"]), name=spec.get("name", "FSC"))
     raise ValueError(f"unknown channel type {t!r}")

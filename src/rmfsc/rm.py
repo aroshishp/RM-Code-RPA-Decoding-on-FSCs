@@ -149,6 +149,35 @@ class RMCode:
 
 
 # ---------------------------------------------------------------- coordinates
+def _gf2_rank(cols: list[int]) -> int:
+    rank, rows = 0, list(cols)
+    while rows:
+        piv = rows.pop()
+        if piv == 0:
+            continue
+        rank += 1
+        low = piv & -piv
+        rows = [v ^ piv if v & low else v for v in rows]
+    return rank
+
+
+def affine_permutation(m: int, rng: np.random.Generator) -> np.ndarray:
+    """A uniformly random affine automorphism z -> A z + beta of F_2^m, as an index map.
+
+    ``perm[z]`` is the image of evaluation point z (A uniform on GL(m, 2)).
+    Every RM(r, m) code is invariant: if c is a codeword, so is c[perm].
+    """
+    while True:
+        cols = [int(v) for v in rng.integers(0, 1 << m, size=m)]
+        if _gf2_rank(cols) == m:
+            break
+    z = np.arange(1 << m, dtype=np.int64)
+    img = np.zeros(1 << m, dtype=np.int64)
+    for j, col in enumerate(cols):
+        img ^= ((z >> j) & 1) * col
+    return img ^ int(rng.integers(0, 1 << m))
+
+
 def interleave_positions(m: int, h: int, g: int, z: int) -> np.ndarray:
     """Code positions of implicit interleave ``z`` (Pfister et al., Sec. IV-B).
 

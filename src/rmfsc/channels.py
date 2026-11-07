@@ -16,6 +16,16 @@ Presets
   crossover eps_G / eps_B in each state.
 * :func:`fading_bsc` -- the K-state generalisation (any K x K transition
   matrix, one BSC per state).
+* :func:`fsmc_rayleigh` -- the Wang--Moayeri finite-state Markov model of a
+  Rayleigh-fading BPSK link with hard decisions: K equiprobable SNR
+  intervals, a BSC per interval, transitions between neighbouring intervals
+  from the level-crossing rates.
+* :func:`isi_awgn` -- a binary-input intersymbol-interference channel
+  y_i = sum_j h_j (1 - 2 x_{i-j}) + noise with a uniformly quantised output;
+  the state is the last L = len(h) - 1 inputs (2**L states, input-dependent
+  transitions).
+* :func:`memoryless_equivalent` -- the one-state channel W-bar(y | x), used
+  as the "same marginals, no memory" reference.
 """
 
 from __future__ import annotations
@@ -198,3 +208,87 @@ def ge_from_stats(pi_b: float, burst: float, eps_g: float, eps_b: float) -> FSC:
     p_bg = 1.0 / burst
     p_gb = pi_b * p_bg / (1.0 - pi_b)
     return gilbert_elliott(p_gb, p_bg, eps_g, eps_b)
+
+
+def _qfunc(x):
+    from scipy.special import erfc
+    return 0.5 * erfc(np.asarray(x, dtype=float) / np.sqrt(2.0))
+
+
+def fsmc_rayleigh(K: int, snr_db: float, fd_t: float) -> FSC:
+    """Wang--Moayeri finite-state Markov channel for Rayleigh fading (BPSK, hard decisions).
+
+    The instantaneous SNR gamma ~ Exp(mean gbar), gbar = 10**(snr_db/10), is cut
+    into K equiprobable intervals [G_k, G_{k+1}).  State k is a BSC whose
+    crossover is the average BPSK bit error rate Q(sqrt(2 gamma)) over the
+    interval.  Transitions go to neighbouring intervals only, with
+    probabilities N(G) T / pi_k from the level-crossing rate
+    N(G) T = sqrt(2 pi G / gbar) * fd_t * exp(-G / gbar), where fd_t is the
+    Doppler frequency times the symbol time.  This satisfies detailed balance,
+    so the stationary law is uniform.  (H. S. Wang, N. Moayeri, IEEE Trans.
+    Veh. Technol. 1995; Q. Zhang, S. A. Kassam, IEEE Trans. Commun. 1999.)
+    """
+    from scipy.integrate import quad
+
+    if K < 1:
+        raise ValueError("K >= 1")
+    gbar = 10.0 ** (snr_db / 10.0)
+    with np.errstate(divide="ignore"):
+        thr = -gbar * np.log(1.0 - np.arange(K + 1) / K)
+    thr[-1] = np.inf
+    pdf = lambda g: np.exp(-g / gbar) / gbar  # noqa: E731
+    eps = np.array([K * quad(lambda g: _qfunc(np.sqrt(2 * g)) * pdf(g), thr[k], thr[k + 1])[0]
+                    for k in range(K)])
+    lcr = lambda G: np.sqrt(2 * np.pi * G / gbar) * fd_t * np.exp(-G / gbar)  # noqa: E731
+    Phi = np.zeros((K, K))
+    for k in range(K):
+        if k + 1 < K:
+            Phi[k, k + 1] = K * lcr(thr[k + 1])
+        if k > 0:
+            Phi[k, k - 1] = K * lcr(thr[k])
+        if Phi[k].sum() > 1.0:
+            raise ValueError("fading too fast for this K (transition probabilities exceed 1)")
+        Phi[k, k] = 1.0 - Phi[k].sum()
+    return fading_bsc(Phi, eps, name="FSMC-Rayleigh",
+                      params={"K": K, "snr_db": snr_db, "fd_t": fd_t})
+
+
+def isi_awgn(taps, snr_db: float, levels: int = 16, clip_sigmas: float = 2.0,
+             name: str = "ISI") -> FSC:
+    """Binary-input ISI channel with AWGN and a uniform output quantiser.
+
+    y_i = sum_{j=0}^{L} h_j (1 - 2 x_{i-j}) + w_i,  w_i ~ N(0, sigma^2), with the
+    taps normalised to ||h|| = 1 and Es/N0 = 1 / (2 sigma^2) = 10**(snr_db/10).
+    The output is quantised to ``levels`` cells: uniform on [-A, A] with
+    A = sum|h_j| + clip_sigmas * sigma (outer cells unbounded).  State
+    s = sum_j 2**j x_{i-1-j} (the last L inputs); next state ((s << 1) | x) mod 2**L.
+    """
+    from scipy.stats import norm
+
+    h = np.asarray(taps, dtype=float)
+    h = h / np.linalg.norm(h)
+    L = len(h) - 1
+    K = 1 << L
+    sigma = np.sqrt(1.0 / (2.0 * 10.0 ** (snr_db / 10.0)))
+    A = np.abs(h).sum() + clip_sigmas * sigma
+    edges = np.concatenate([[-np.inf], np.linspace(-A, A, levels + 1)[1:-1], [np.inf]])
+    P = np.zeros((K, 2, levels, K))
+    for s in range(K):
+        past = sum(h[j + 1] * (1 - 2 * ((s >> j) & 1)) for j in range(L))
+        for x in range(2):
+            mu = h[0] * (1 - 2 * x) + past
+            cdf = norm.cdf((edges - mu) / sigma)
+            P[s, x, :, ((s << 1) | x) & (K - 1)] = np.diff(cdf)
+    return FSC(P, name=name, params={"taps": [round(float(v), 6) for v in h],
+                                     "snr_db": snr_db, "levels": levels})
+
+
+#: the (1 - D)(1 + D)^k partial-response family used in magnetic recording
+PR_TARGETS = {"dicode": [1, -1], "PR4": [1, 0, -1], "EPR4": [1, 1, -1, -1],
+              "E2PR4": [1, 2, 0, -2, -1]}
+
+
+def memoryless_equivalent(fsc: FSC) -> FSC:
+    """The one-state channel W-bar(y | x) with the same per-use marginals."""
+    W = fsc.memoryless
+    return FSC(W[None, :, :, None], name=f"Memoryless[{fsc.name}]", params=dict(fsc.params))

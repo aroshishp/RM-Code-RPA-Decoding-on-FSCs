@@ -16,6 +16,10 @@ A :class:`Scheme` describes the transmitter processing and the receiver.
                       exchanging extrinsic LLRs for up to ``turbo_iters``
                       iterations (see :meth:`Receiver._turbo`).
     ``"genie"``       LLRs computed with the true state sequence.
+    ``"genie_x"``     BCJR given perfect priors on every *other* input, i.e. the
+                      LLR of x_i when all other inputs are known (for ISI
+                      channels this is the matched-filter bound; it needs the
+                      transmitted inputs and is a reference, not a receiver).
 
 ``interleaver`` (transmitter, applies to every kind)
     ``"none"``    natural order -- with ``kind="pkcr"`` this is exactly the
@@ -50,7 +54,7 @@ from .frontends import block_llrs, genie_llrs, memoryless_llrs
 from .rm import RMCode, interleave_positions
 from .scrambling import BlockScrambler
 
-KINDS = ("memoryless", "pkcr", "bcjr", "turbo", "genie")
+KINDS = ("memoryless", "pkcr", "bcjr", "turbo", "genie", "genie_x")
 INTERLEAVERS = ("none", "random", "block")
 
 
@@ -67,6 +71,7 @@ class Scheme:
     # RM decoder
     decoder: str = "auto"
     list_t: int = 0
+    n_aut: int = 1                 # automorphism-ensemble size (1 = off)
     # turbo equalization
     turbo_iters: int = 4
     siso: str = "list"
@@ -107,7 +112,7 @@ class Receiver:
         self.fsc = fsc
         s = scheme
         list_t = s.siso_list_t if s.kind == "turbo" else s.list_t
-        self.dec = RPADecoder(code, s.decoder, list_t=list_t)
+        self.dec = RPADecoder(code, s.decoder, list_t=list_t, n_aut=s.n_aut)
         self.perm = make_permutation(s.interleaver, code.n, s.b, s.interleaver_seed)
         self.bperm = None if self.perm is None or s.interleaver != "block" else self.perm[::s.b] // s.b
         if s.kind != "pkcr" and s.interleaver != "block" and s.b != 1:
@@ -124,7 +129,7 @@ class Receiver:
             self.scr = BlockScrambler(s.b, s.scramble)
             if s.g > 0:
                 self.sub = RMCode(code.r, code.m - s.g)
-                self.sub_dec = RPADecoder(self.sub, s.decoder, list_t=s.list_t)
+                self.sub_dec = RPADecoder(self.sub, s.decoder, list_t=s.list_t, n_aut=s.n_aut)
                 self.sub_pos = [interleave_positions(code.m, h, s.g, z) for z in range(1 << s.g)]
 
     # ------------------------------------------------------------ helpers
@@ -152,13 +157,20 @@ class Receiver:
         return self.to_chan(z)
 
     # --------------------------------------------------------------- receiver
-    def receive(self, y: np.ndarray, states: np.ndarray, side) -> tuple[np.ndarray, dict]:
+    def receive(self, y: np.ndarray, states: np.ndarray, side,
+                x: np.ndarray | None = None) -> tuple[np.ndarray, dict]:
+        """Decode channel outputs y; ``x`` (channel inputs) is used only by genie_x."""
         s, fsc = self.s, self.fsc
         info: dict = {}
         if s.kind == "memoryless":
             return self.dec.decode(self.to_code(memoryless_llrs(fsc, y))), info
         if s.kind == "genie":
             return self.dec.decode(self.to_code(genie_llrs(fsc, y, states))), info
+        if s.kind == "genie_x":
+            if x is None or s.kind == "pkcr":
+                raise ValueError("genie_x needs the transmitted channel inputs")
+            La = LLR_CLIP * (1.0 - 2.0 * np.asarray(x, dtype=np.float64))
+            return self.dec.decode(self.to_code(bcjr_extrinsic(fsc, y, La))), info
         if s.kind == "bcjr":
             return self.dec.decode(self.to_code(bcjr_extrinsic(fsc, y))), info
         if s.kind == "pkcr":
@@ -227,7 +239,7 @@ def run_frames(rx: Receiver, B: int, rng: np.random.Generator, ml_lb: bool = Tru
     side = rx.draw_side_info(B, rng)
     x = rx.transmit_map(c, side)
     y, states = fsc.simulate(x, rng)
-    ch, info = rx.receive(y, states, side)
+    ch, info = rx.receive(y, states, side, x=x)
     err = (ch != c).any(axis=1)
     res = {"frames": int(B), "errors": int(err.sum()),
            "bit_errors": int((ch != c).sum()),
