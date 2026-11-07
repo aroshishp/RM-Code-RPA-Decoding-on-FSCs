@@ -66,7 +66,8 @@ def plot_series(ax, xs, pts, style, label=None, errorbars=True):
     ys = np.array([yval(p)[0] for p in pts])
     solid = np.array([yval(p)[1] for p in pts])
     kw = dict(color=style["color"], ls=style.get("ls", "-"), lw=1.6)
-    ax.plot(xs, ys, **kw, label=None)
+    # lines join measured points only; zero-error points are upper bounds (hollow)
+    ax.plot(xs[solid], ys[solid], **kw, label=None)
     if errorbars:
         lo = np.array([p["bler_lo"] for p in pts])
         hi = np.array([p["bler_hi"] for p in pts])
@@ -85,10 +86,16 @@ def ref_line(ax, x, text, y_frac=0.03, ls="--"):
             va="bottom", ha="right", fontsize=7.5, color=INK2)
 
 
-def finish_log(ax, ylo=1e-5):
+def data_floor(axes):
+    """Lower y-limit (a power of ten) covering every positive point on the axes."""
+    ys = [y for ax in np.atleast_1d(axes).ravel() for ln in ax.get_lines()
+          for y in np.asarray(ln.get_ydata(), float) if np.isfinite(y) and y > 0]
+    return 10.0 ** np.floor(np.log10(min(ys) * 0.7)) if ys else 1e-5
+
+
+def finish_log(ax, ylo=None):
     ax.set_yscale("log")
-    lo, hi = ax.get_ylim()
-    ax.set_ylim(max(lo, ylo), 1.3)
+    ax.set_ylim(data_floor(ax) if ylo is None else ylo, 1.3)
 
 
 def legend_below(fig, handles_labels, ncol=3):
@@ -153,7 +160,9 @@ def fig_bler_vs_rate(e2, e1, chan):
         ax.set_title(f"n = {2**m}  (m = {m})")
         ax.set_xlabel("Code rate R = k/n")
         ax.set_xlim(0, 1)
-        finish_log(ax)
+    floor = data_floor(axes)
+    for ax, m in zip(axes, ms):
+        finish_log(ax, floor)
         for q in sorted(by.get((ORDER[0], m), []), key=lambda q: q["rate"]):
             ax.annotate(f"RM({q['r']},{m})", (q["rate"], 1.12), fontsize=7, color=MUTED,
                         ha="center", annotation_clip=False)

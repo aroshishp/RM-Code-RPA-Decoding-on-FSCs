@@ -10,7 +10,9 @@ from common import MAIN_SCHEMES, ResultStore, frame_budget, log, severity_family
 from rmfsc.montecarlo import MCRunner
 
 PI_B_GRID = [0.02, 0.04, 0.06, 0.08, 0.10, 0.12, 0.15, 0.20]
-CODES = [(2, 7), (3, 7), (2, 8), (3, 8)]
+# RM(3,8) omitted to save ~3.5 h of compute (it is covered on channels A and B by
+# E2); add (3, 8) back and re-run -- the store is resumable.
+CODES = [(2, 7), (3, 7), (2, 8)]
 
 if __name__ == "__main__":
     store = ResultStore("e3_severity")
