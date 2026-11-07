@@ -19,7 +19,7 @@
 | Genie state + interleaver + RPA | 1.12e-02 | 1.04e-01 | 3.76e-01 | < 1.8e-04 | 1.50e-04 | 9.24e-03 | 2.51e-01 | < 1.8e-04 | 5.00e-05 | 5.57e-02 |
 | RPA on memoryless BSC(ε̄) (reference) | 4.50e-04 | 3.55e-01 | 8.59e-01 | < 1.8e-04 | < 1.8e-04 | 1.49e-02 | 8.52e-01 | < 1.8e-04 | < 1.8e-04 | 4.01e-01 |
 
-True-channel ML lower bound (fraction of frames where the receiver's wrong output is at least as likely as the transmitted codeword), channel A:
+True-channel ML lower bound (fraction of frames where the receiver's wrong output is at least as likely as the transmitted codeword; it bounds ML for that receiver's transmitter, i.e. natural order for the naive/PKCR rows and the shared interleaver for the others), channel A:
 
 | Receiver | RM(2,6) | RM(3,6) | RM(4,6) | RM(1,7) | RM(2,7) | RM(3,7) | RM(4,7) | RM(2,8) | RM(3,8) | RM(4,8) |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -53,7 +53,7 @@ Decoding time per frame (single core, ms), channel A:
 | Genie state + interleaver + RPA | 3.15e-02 | 1.25e-01 | 2.67e-01 | 4.00e-04 | 2.90e-03 | 3.52e-02 | 2.23e-01 | 5.00e-05 | 2.30e-03 | 8.87e-02 |
 | RPA on memoryless BSC(ε̄) (reference) | 4.50e-04 | 3.10e-01 | 8.46e-01 | < 1.8e-04 | < 1.8e-04 | 1.22e-02 | 8.17e-01 | < 1.8e-04 | < 1.8e-04 | 3.00e-01 |
 
-True-channel ML lower bound (fraction of frames where the receiver's wrong output is at least as likely as the transmitted codeword), channel B:
+True-channel ML lower bound (fraction of frames where the receiver's wrong output is at least as likely as the transmitted codeword; it bounds ML for that receiver's transmitter, i.e. natural order for the naive/PKCR rows and the shared interleaver for the others), channel B:
 
 | Receiver | RM(2,6) | RM(3,6) | RM(4,6) | RM(1,7) | RM(2,7) | RM(3,7) | RM(4,7) | RM(2,8) | RM(3,8) | RM(4,8) |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -74,3 +74,141 @@ Decoding time per frame (single core, ms), channel B:
 | Random interleaver + RPA-list(4) | 0.23 | 11.66 | 1.29 | 0.02 | 0.79 | 62.96 | 6.48 | 3.30 | 495.41 | 39.97 |
 | Naive RPA (natural order) | 0.04 | 1.31 | 0.14 | 0.00 | 0.15 | 10.76 | 1.06 | 0.64 | 93.52 | 5.78 |
 | Genie state + interleaver + RPA | 0.04 | 1.37 | 0.15 | 0.00 | 0.16 | 10.12 | 1.10 | 0.76 | 96.17 | 7.23 |
+
+## Ablations (channel A)
+
+### scramble
+
+| Variant | RM(2,7) | RM(3,7) |
+|---|---|---|
+| PKCR b=1 none | 4.02e-02 | 2.51e-01 |
+| PKCR b=1 beta | 4.55e-02 | 2.49e-01 |
+| PKCR b=1 affine | 4.74e-02 | 2.50e-01 |
+| PKCR b=2 none | 4.65e-02 | 2.59e-01 |
+| PKCR b=2 beta | 4.36e-02 | 2.62e-01 |
+| PKCR b=2 affine | 4.76e-02 | 2.77e-01 |
+| PKCR b=4 none | 4.83e-02 | 2.78e-01 |
+| PKCR b=4 beta | 4.40e-02 | 2.51e-01 |
+| PKCR b=4 affine | 7.24e-02 | 3.54e-01 |
+| PKCR b=8 none | 4.29e-02 | 2.63e-01 |
+| PKCR b=8 beta | 4.30e-02 | 2.50e-01 |
+| PKCR b=8 affine | 1.43e-01 | 5.41e-01 |
+
+### subcode
+
+| Variant | RM(2,7) | RM(3,7) |
+|---|---|---|
+| PKCR b=4 affine g=0 | 6.79e-02 | 3.55e-01 |
+| PKCR b=4 affine g=1 | 1.90e-01 | 5.54e-01 |
+| PKCR b=4 affine g=2 | 4.45e-01 | 7.98e-01 |
+| PKCR b=4 affine g=3 | 7.93e-01 | 8.68e-01 |
+| PKCR b=4 none g=0 | 4.62e-02 | 2.51e-01 |
+| PKCR b=4 none g=1 | 1.13e-01 | 4.38e-01 |
+| PKCR b=4 none g=2 | 3.23e-01 | 6.69e-01 |
+| PKCR b=4 none g=3 | 6.62e-01 | 8.63e-01 |
+
+### interleave
+
+| Variant | RM(2,7) | RM(3,7) |
+|---|---|---|
+| Memoryless RPA [none] | 5.81e-02 | 2.44e-01 |
+| Genie CSI [none] | 2.64e-02 | 1.48e-01 |
+| Turbo-EQ [none] | 2.57e-02 | 2.11e-01 |
+| PKCR b=4 affine [none] | 7.15e-02 | 3.40e-01 |
+| PKCR b=4 none [none] | 5.19e-02 | 2.58e-01 |
+| Memoryless RPA [block] | 2.26e-02 | 2.24e-01 |
+| Genie CSI [block] | 2.25e-03 | 9.09e-02 |
+| Turbo-EQ [block] | 9.06e-03 | 1.37e-01 |
+| PKCR b=4 affine [block] | 4.19e-02 | 3.44e-01 |
+| PKCR b=4 none [block] | 2.62e-02 | 2.27e-01 |
+| Memoryless RPA [random] | 1.03e-02 | 1.59e-01 |
+| Genie CSI [random] | < 1.8e-04 | 9.39e-03 |
+| Turbo-EQ [random] | 5.36e-03 | 8.33e-02 |
+
+### turbo
+
+| Variant | RM(2,7) | RM(3,7) |
+|---|---|---|
+| SISO agg a=0.5 | 8.46e-03 | 1.14e-01 |
+| SISO agg a=1.0 | 7.30e-03 | 1.05e-01 |
+| SISO list2 | 5.05e-03 | 7.94e-02 |
+| SISO list4 | 5.46e-03 | 9.00e-02 |
+| SISO list8 | 4.55e-03 | 9.79e-02 |
+| SISO list4 a=0.5 | 4.25e-03 | 9.40e-02 |
+| SISO list4 no-select | 6.35e-03 | 9.15e-02 |
+| SISO list4 1 iter | 8.14e-03 | 1.40e-01 |
+| SISO list4 2 iter | 5.56e-03 | 1.10e-01 |
+| SISO list4 8 iter | 3.75e-03 | 9.33e-02 |
+
+## BLER vs severity (channel-A family, mean burst 10)
+
+### RM(2,7)
+
+| Receiver | Pr(Bad)=0.02 | Pr(Bad)=0.04 | Pr(Bad)=0.06 | Pr(Bad)=0.08 | Pr(Bad)=0.10 | Pr(Bad)=0.12 | Pr(Bad)=0.15 | Pr(Bad)=0.20 |
+|---|---|---|---|---|---|---|---|---|
+| PKCR scrambling (b=4) + RPA | 7.66e-03 | 2.08e-02 | 3.12e-02 | 4.52e-02 | 6.03e-02 | 9.17e-02 | 1.22e-01 | 1.98e-01 |
+| Turbo-EQ (BCJR + RPA-list) + interleaver | 2.00e-04 | 7.00e-04 | 2.15e-03 | 2.55e-03 | 4.85e-03 | 7.68e-03 | 1.25e-02 | 2.70e-02 |
+| Random interleaver + RPA | 9.00e-04 | 1.80e-03 | 4.20e-03 | 7.73e-03 | 9.49e-03 | 1.69e-02 | 2.59e-02 | 5.89e-02 |
+| Random interleaver + RPA-list(4) | 8.00e-04 | 1.70e-03 | 3.80e-03 | 6.21e-03 | 1.13e-02 | 1.57e-02 | 2.73e-02 | 5.00e-02 |
+| Naive RPA (natural order) | 6.88e-03 | 1.46e-02 | 2.50e-02 | 3.12e-02 | 4.83e-02 | 6.03e-02 | 8.60e-02 | 1.27e-01 |
+| Genie state + interleaver + RPA | < 1.8e-04 | 5.00e-05 | 1.00e-04 | 5.00e-05 | < 1.8e-04 | 4.00e-04 | 1.50e-04 | 6.00e-04 |
+
+### RM(3,7)
+
+| Receiver | Pr(Bad)=0.02 | Pr(Bad)=0.04 | Pr(Bad)=0.06 | Pr(Bad)=0.08 | Pr(Bad)=0.10 | Pr(Bad)=0.12 | Pr(Bad)=0.15 | Pr(Bad)=0.20 |
+|---|---|---|---|---|---|---|---|---|
+| PKCR scrambling (b=4) + RPA | 6.59e-02 | 1.44e-01 | 2.07e-01 | 2.73e-01 | 3.39e-01 | 4.28e-01 | 5.11e-01 | 6.82e-01 |
+| Turbo-EQ (BCJR + RPA-list) + interleaver | 8.64e-03 | 2.29e-02 | 4.10e-02 | 5.14e-02 | 9.45e-02 | 1.30e-01 | 1.94e-01 | 2.89e-01 |
+| Random interleaver + RPA | 1.81e-02 | 4.70e-02 | 7.09e-02 | 1.14e-01 | 1.42e-01 | 1.94e-01 | 2.71e-01 | 4.25e-01 |
+| Random interleaver + RPA-list(4) | 1.93e-02 | 4.02e-02 | 8.16e-02 | 1.11e-01 | 1.57e-01 | 1.92e-01 | 2.81e-01 | 4.01e-01 |
+| Naive RPA (natural order) | 4.69e-02 | 8.70e-02 | 1.36e-01 | 2.09e-01 | 2.70e-01 | 3.11e-01 | 3.99e-01 | 5.48e-01 |
+| Genie state + interleaver + RPA | 5.00e-04 | 1.65e-03 | 3.45e-03 | 5.69e-03 | 9.51e-03 | 1.43e-02 | 2.41e-02 | 4.71e-02 |
+
+### RM(2,8)
+
+| Receiver | Pr(Bad)=0.02 | Pr(Bad)=0.04 | Pr(Bad)=0.06 | Pr(Bad)=0.08 | Pr(Bad)=0.10 | Pr(Bad)=0.12 | Pr(Bad)=0.15 | Pr(Bad)=0.20 |
+|---|---|---|---|---|---|---|---|---|
+| PKCR scrambling (b=4) + RPA | 8.50e-04 | 1.90e-03 | 2.40e-03 | 4.85e-03 | 8.64e-03 | 1.34e-02 | 2.29e-02 | 4.92e-02 |
+| Turbo-EQ (BCJR + RPA-list) + interleaver | < 1.8e-04 | < 1.8e-04 | 5.00e-05 | < 1.8e-04 | < 1.8e-04 | 5.00e-05 | 1.00e-04 | 6.00e-04 |
+| Random interleaver + RPA | < 1.8e-04 | < 1.8e-04 | < 1.8e-04 | < 1.8e-04 | 1.50e-04 | 5.00e-05 | 5.50e-04 | 1.50e-03 |
+| Random interleaver + RPA-list(4) | < 1.8e-04 | < 1.8e-04 | 1.00e-04 | 1.50e-04 | < 1.8e-04 | 3.00e-04 | 4.50e-04 | 1.75e-03 |
+| Naive RPA (natural order) | 3.00e-04 | 9.50e-04 | 2.10e-03 | 3.75e-03 | 4.75e-03 | 5.74e-03 | 1.32e-02 | 2.26e-02 |
+| Genie state + interleaver + RPA | < 1.8e-04 | < 1.8e-04 | < 1.8e-04 | < 1.8e-04 | < 1.8e-04 | < 1.8e-04 | < 1.8e-04 | < 1.8e-04 |
+
+## Validation: RM(2,6) on BPSK/AWGN
+
+| Eb/N0 (dB) | frames | RPA | RPA + Chase list (8) | exact ML |
+|---|---|---|---|---|
+| 1.0 | 4000 | 1.11e-01 (443) | 9.85e-02 (394) | 9.93e-02 (397) |
+| 2.0 | 4000 | 3.05e-02 (122) | 2.45e-02 (98) | 2.45e-02 (98) |
+| 3.0 | 4000 | 3.25e-03 (13) | 2.50e-03 (10) | 2.50e-03 (10) |
+| 4.0 | 12000 | 2.50e-04 (3) | 4.17e-04 (5) | 4.17e-04 (5) |
+
+## Validation: RPA on the BSC
+
+ML lower bound counts each likelihood tie as ½ (see docs/method.md).
+
+| Code | p | frames | errors | BLER | ML lower bound | ≥ events (ties) |
+|---|---|---|---|---|---|---|
+| RM(2,7) | 0.110 | 50000 | 7 | 1.40e-04 | 9.0e-05 | 7 (5) |
+| RM(2,7) | 0.120 | 50000 | 36 | 7.20e-04 | 4.3e-04 | 33 (23) |
+| RM(2,7) | 0.130 | 50000 | 103 | 2.06e-03 | 1.3e-03 | 100 (74) |
+| RM(2,7) | 0.140 | 23000 | 136 | 5.91e-03 | 3.8e-03 | 128 (82) |
+| RM(2,7) | 0.150 | 12000 | 169 | 1.41e-02 | 9.3e-03 | 161 (99) |
+| RM(2,7) | 0.160 | 8500 | 217 | 2.55e-02 | 1.7e-02 | 209 (130) |
+| RM(3,7) | 0.030 | 50000 | 11 | 2.20e-04 | 1.2e-04 | 11 (10) |
+| RM(3,7) | 0.035 | 50000 | 45 | 9.00e-04 | 4.8e-04 | 44 (40) |
+| RM(3,7) | 0.040 | 50000 | 95 | 1.90e-03 | 1.1e-03 | 94 (77) |
+| RM(3,7) | 0.050 | 16000 | 139 | 8.69e-03 | 4.9e-03 | 138 (119) |
+| RM(3,7) | 0.060 | 8500 | 252 | 2.96e-02 | 1.7e-02 | 247 (203) |
+| RM(3,7) | 0.070 | 6500 | 483 | 7.43e-02 | 4.7e-02 | 475 (335) |
+| RM(2,8) | 0.150 | 50000 | 0 | < 7.4e-05 | 0.0e+00 | 0 (0) |
+| RM(2,8) | 0.160 | 50000 | 2 | 4.00e-05 | 4.0e-05 | 2 (0) |
+| RM(2,8) | 0.170 | 50000 | 3 | 6.00e-05 | 3.0e-05 | 3 (3) |
+| RM(2,8) | 0.180 | 50000 | 5 | 1.00e-04 | 8.0e-05 | 5 (2) |
+| RM(2,8) | 0.190 | 50000 | 25 | 5.00e-04 | 3.0e-04 | 21 (12) |
+| RM(2,8) | 0.200 | 50000 | 79 | 1.58e-03 | 8.6e-04 | 59 (32) |
+| RM(3,8) | 0.080 | 20000 | 5 | 2.50e-04 | 2.0e-04 | 5 (2) |
+| RM(3,8) | 0.090 | 20000 | 21 | 1.05e-03 | 5.2e-04 | 18 (15) |
+| RM(3,8) | 0.100 | 19300 | 102 | 5.28e-03 | 2.9e-03 | 87 (62) |
+| RM(3,8) | 0.110 | 6650 | 106 | 1.59e-02 | 8.3e-03 | 84 (58) |

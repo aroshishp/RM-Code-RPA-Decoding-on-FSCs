@@ -216,9 +216,14 @@ ties at random fails only with probability ≥ ½. Each tie therefore counts ½ 
 the reported bound: `ml_lb = (#{≥} − ½·#{=}) / frames`. Raw counts are stored
 as `ml_lb_errors` (≥, ties included) and `ml_lb_ties`. Ties dominate on the
 BSC, where likelihoods depend only on Hamming distance. For RM(3,7) at
-p = 0.04, 26 of 28 qualifying frames were ties. On the GE channels no ties
-occurred in a check of 4000 frames (38 qualifying events). The E2–E4 runs
-predate the tie counter, and their bounds use the ≥ count.
+p = 0.04, 77 of 94 qualifying frames were ties. Ties are detected with a
+relative tolerance of 1e-9. The first version compared with a bare `≥`, and
+forward-recursion rounding hid many exact ties: on the same RM(3,7), p = 0.04
+frames it found 58 events instead of 94.
+
+On the GE channels no ties occurred in a check of 4000 frames (38 qualifying
+events). The E2–E4 runs predate the tie counter, and their bounds use the
+bare `≥` count.
 
 **Different transmitters have different ML performance.** The bound applies
 to the transmitter the receiver used. Natural-order receivers (naive and PKCR)
