@@ -86,18 +86,22 @@ class RPADecoder:
     def siso(self, L: np.ndarray, mode: str = "list"):
         """Soft-in soft-out decoding.
 
-        Returns (hard decision (B, n), a-posteriori LLRs (B, n)).
-        The extrinsic part is obtained by the caller as ``L_out - L``
-        (modes "list" and "map") or used directly (mode "agg").
+        Returns (hard decision (B, n), a-posteriori LLRs (B, n), candidate
+        codewords (B, T, n)).  The extrinsic part is obtained by the caller as
+        ``L_out - L`` (modes "list" and "map") or used directly (mode "agg").
+        The candidates (always valid codewords) can be re-ranked by the caller,
+        e.g. with the exact channel likelihood.
         """
         L = np.ascontiguousarray(np.atleast_2d(L), dtype=np.float64)
-        if mode == "agg":
-            return self.core(L)
-        if mode == "map":
+        if mode in ("agg", "map"):
+            ch, Lagg = self.core(L)
+            _, cw = self.code.reed_decode(ch)
+            if mode == "agg":
+                return ch, Lagg, cw[:, None, :]
             if self._cw is None:
                 self._cw = all_codewords(self.code)
             Lout = bitwise_map(self.code, L, self._cw)
-            return (Lout < 0).astype(np.uint8), Lout
+            return (Lout < 0).astype(np.uint8), Lout, cw[:, None, :]
         if mode != "list":
             raise ValueError(f"unknown SISO mode {mode!r}")
         C, metric = self.candidates(L)                       # (B, T, n), (B, T)
@@ -118,4 +122,4 @@ class RPADecoder:
         nocomp = ~np.isfinite(Lout)
         sgn = 1.0 - 2.0 * cstar
         Lout = np.where(nocomp, sgn * (np.abs(L) + delta[:, None]), Lout)
-        return cstar, Lout
+        return cstar, Lout, C

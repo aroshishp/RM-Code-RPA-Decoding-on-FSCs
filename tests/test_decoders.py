@@ -118,10 +118,11 @@ def test_siso_outputs_consistent():
     _, c = code.random_codewords(200, rng)
     L = awgn_llrs(c, 1.0, code.rate, rng)
     dec = RPADecoder(code, list_t=3)
-    ch, Lout = dec.siso(L, "list")
+    ch, Lout, cands = dec.siso(L, "list")
+    assert cands.shape == (200, 8, code.n) and code.is_codeword(cands.reshape(-1, code.n)).all()
     assert code.is_codeword(ch).all()
     assert ((Lout < 0) == (ch == 1)).all()
-    chm, Lm = dec.siso(L, "map")
+    chm, Lm, _ = dec.siso(L, "map")
     Lb = bitwise_map(code, L)
     assert np.allclose(Lm, Lb)
     # list max-log LLRs have the right sign far more often than not vs exact MAP

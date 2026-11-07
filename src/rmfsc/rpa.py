@@ -21,6 +21,10 @@ label of a coset is the representative with bit j deleted.  This is a linear
 bijection E/B -> F_2^{m-1}, so the quotient code is RM(r-1, m-1) in the
 standard coordinates (checked in tests/test_rm.py).  Similarly for the 2-D
 subspaces span(e_i, e_j) the label deletes bits i and j.
+
+All recursion levels share one preallocated workspace (no allocation inside
+the recursion), which matters because a single RM(3, 7) decode makes ~10^5
+recursive calls.
 """
 
 from __future__ import annotations
@@ -28,7 +32,7 @@ from __future__ import annotations
 import numpy as np
 from numba import njit
 
-from .fht import decode_rm1_into
+from .fht import fht_inplace
 
 DEFAULT_THETA = 0.05
 
@@ -50,6 +54,25 @@ def boxplus(a, b):
     return s * m + np.log1p(np.exp(-abs(a + b))) - np.log1p(np.exp(-abs(a - b)))
 
 
+TMAX = 1.0 - 2.0**-52
+
+
+@njit(cache=True)
+def _tanh_half(L):
+    t = np.tanh(0.5 * L)
+    if t > TMAX:
+        return TMAX
+    if t < -TMAX:
+        return -TMAX
+    return t
+
+
+@njit(cache=True)
+def _llr_of_t(t):
+    """2 atanh(t): the LLR whose tanh(L/2) is t."""
+    return np.log((1.0 + t) / (1.0 - t))
+
+
 @njit(cache=True)
 def _insert_zero(t, j):
     """Insert a zero bit at position j of integer t."""
@@ -65,12 +88,39 @@ def _msb(x):
     return j
 
 
-@njit(cache=True)
-def _base_cases(L, m, r, out_c, out_L):
-    """Handle r >= m (full space), r == 0 (repetition) and r == 1 (FHT).
+WS_FLOAT = 10     # workspace size factors (multiples of n)
+WS_UINT8 = 2
 
-    Returns True if a base case was applied.
-    """
+
+@njit(cache=True)
+def _fht_decode_ws(L, out_c, w):
+    """Exact ML decoding of RM(1, m) using workspace w (len >= n)."""
+    n = L.shape[0]
+    v = w[:n]
+    for z in range(n):
+        v[z] = L[z]
+    fht_inplace(v)
+    best = 0
+    bestval = -1.0
+    for u in range(n):
+        a = abs(v[u])
+        if a > bestval:
+            bestval = a
+            best = u
+    out_c[0] = 1 if v[best] < 0.0 else 0
+    h = 1
+    j = 0
+    while h < n:
+        bit = (best >> j) & 1
+        for z in range(h):
+            out_c[z + h] = out_c[z] ^ bit
+        h <<= 1
+        j += 1
+
+
+@njit(cache=True)
+def _base_cases(L, m, r, out_c, out_L, wf):
+    """Handle r >= m (full space), r == 0 (repetition) and r == 1 (FHT)."""
     n = 1 << m
     if r >= m:
         for z in range(n):
@@ -87,7 +137,7 @@ def _base_cases(L, m, r, out_c, out_L):
             out_L[z] = s
         return True
     if r == 1:
-        decode_rm1_into(L, out_c)
+        _fht_decode_ws(L, out_c, wf)
         for z in range(n):
             out_L[z] = L[z]
         return True
@@ -95,30 +145,33 @@ def _base_cases(L, m, r, out_c, out_L):
 
 
 @njit(cache=True)
-def rpa_core(L, m, r, nmax, theta, out_c, out_L):
-    """Soft RPA decoding of one LLR vector of RM(r, m) (Ye--Abbe Alg. 9).
-
-    Writes the hard decision into ``out_c`` and the final (aggregated) LLRs
-    into ``out_L``.  ``L`` is not modified.
-    """
-    if _base_cases(L, m, r, out_c, out_L):
+def _rpa_ws(L, m, r, nmax, theta, out_c, out_L, wf, wu):
+    """Soft RPA (Ye--Abbe Alg. 9) for one LLR vector; wf/wu are workspaces."""
+    if _base_cases(L, m, r, out_c, out_L, wf):
         return
     n = 1 << m
     half = n >> 1
-    Lcur = L.copy()
-    proj = np.empty(half)
-    sub_c = np.empty(half, dtype=np.uint8)
-    sub_L = np.empty(half)
-    cumu = np.empty(n)
+    Lcur = wf[0:n]
+    cumu = wf[n:2 * n]
+    T = wf[2 * n:3 * n]
+    proj = wf[3 * n:3 * n + half]
+    sub_L = wf[3 * n + half:4 * n]
+    sub_c = wu[0:half]
+    cwf = wf[4 * n:]
+    cwu = wu[half:]
+    for z in range(n):
+        Lcur[z] = L[z]
     inv = 1.0 / (n - 1)
     for _ in range(nmax):
-        cumu[:] = 0.0
+        for z in range(n):
+            cumu[z] = 0.0
+            T[z] = _tanh_half(Lcur[z])
         for z0 in range(1, n):
             j = _msb(z0)
             for t in range(half):
                 a = _insert_zero(t, j)
-                proj[t] = boxplus(Lcur[a], Lcur[a ^ z0])
-            rpa_core(proj, m - 1, r - 1, nmax, theta, sub_c, sub_L)
+                proj[t] = _llr_of_t(T[a] * T[a ^ z0])     # = boxplus(L[a], L[a^z0])
+            _rpa_ws(proj, m - 1, r - 1, nmax, theta, sub_c, sub_L, cwf, cwu)
             for t in range(half):
                 a = _insert_zero(t, j)
                 b = a ^ z0
@@ -142,48 +195,53 @@ def rpa_core(L, m, r, nmax, theta, out_c, out_L):
 
 
 @njit(cache=True)
-def srpa_core(L, m, r, nmax, theta, out_c, out_L):
-    """Simplified RPA (Ye--Abbe Algs. 6-7) for one LLR vector of RM(r, m)."""
+def _srpa_ws(L, m, r, nmax, theta, out_c, out_L, wf, wu):
+    """Simplified RPA (Ye--Abbe Algs. 6-7) for one LLR vector."""
     if r <= 2 or r >= m:
-        rpa_core(L, m, r, nmax, theta, out_c, out_L)
+        _rpa_ws(L, m, r, nmax, theta, out_c, out_L, wf, wu)
         return
     n = 1 << m
     q = n >> 2
     npairs = m * (m - 1) // 2
-    Lcur = L.copy()
-    proj = np.empty(q)
-    sub_c = np.empty(q, dtype=np.uint8)
-    sub_L = np.empty(q)
-    cumu = np.empty(n)
-    inv = 1.0 / npairs
+    Lcur = wf[0:n]
+    cumu = wf[n:2 * n]
+    T = wf[2 * n:3 * n]
+    proj = wf[3 * n:3 * n + q]
+    sub_L = wf[3 * n + q:3 * n + 2 * q]
+    sub_c = wu[0:q]
+    cwf = wf[3 * n + 2 * q:]
+    cwu = wu[q:]
     scale0 = 0.0
     for z in range(n):
+        Lcur[z] = L[z]
         scale0 += abs(L[z])
+    inv = 1.0 / npairs
     for _ in range(nmax):
-        cumu[:] = 0.0
+        for z in range(n):
+            cumu[z] = 0.0
+            T[z] = _tanh_half(Lcur[z])
         for i in range(m):
             bi = 1 << i
             for j in range(i + 1, m):
                 bj = 1 << j
                 for t in range(q):
                     a = _insert_zero(_insert_zero(t, i), j)
-                    proj[t] = boxplus(boxplus(Lcur[a], Lcur[a | bi]),
-                                      boxplus(Lcur[a | bj], Lcur[a | bi | bj]))
-                srpa_core(proj, m - 2, r - 2, nmax, theta, sub_c, sub_L)
+                    proj[t] = _llr_of_t(T[a] * T[a | bi] * T[a | bj] * T[a | bi | bj])
+                _srpa_ws(proj, m - 2, r - 2, nmax, theta, sub_c, sub_L, cwf, cwu)
                 for t in range(q):
                     a = _insert_zero(_insert_zero(t, i), j)
                     b = a | bi
                     c = a | bj
                     d = a | bi | bj
                     s = 1.0 - 2.0 * sub_c[t]
-                    la = Lcur[a]
-                    lb = Lcur[b]
-                    lc = Lcur[c]
-                    ld = Lcur[d]
-                    cumu[a] += s * boxplus(boxplus(lb, lc), ld)
-                    cumu[b] += s * boxplus(boxplus(la, lc), ld)
-                    cumu[c] += s * boxplus(boxplus(la, lb), ld)
-                    cumu[d] += s * boxplus(boxplus(la, lb), lc)
+                    ta = T[a]
+                    tb = T[b]
+                    tc = T[c]
+                    td = T[d]
+                    cumu[a] += s * _llr_of_t(tb * tc * td)
+                    cumu[b] += s * _llr_of_t(ta * tc * td)
+                    cumu[c] += s * _llr_of_t(ta * tb * td)
+                    cumu[d] += s * _llr_of_t(ta * tb * tc)
         # Deviation from Ye--Abbe: the 3-way box-plus in (15) shrinks LLR
         # magnitudes ~cubically per iteration, which underflows to 0 through
         # nested recursion levels.  Rescale to the input's mean |LLR| (does
@@ -206,14 +264,32 @@ def srpa_core(L, m, r, nmax, theta, out_c, out_L):
 
 
 @njit(cache=True)
+def rpa_core(L, m, r, nmax, theta, out_c, out_L):
+    """Soft RPA decoding of one LLR vector of RM(r, m) (allocates a workspace)."""
+    n = 1 << m
+    _rpa_ws(L, m, r, nmax, theta, out_c, out_L,
+            np.empty(WS_FLOAT * n), np.empty(WS_UINT8 * n, dtype=np.uint8))
+
+
+@njit(cache=True)
+def srpa_core(L, m, r, nmax, theta, out_c, out_L):
+    """Simplified RPA decoding of one LLR vector of RM(r, m)."""
+    n = 1 << m
+    _srpa_ws(L, m, r, nmax, theta, out_c, out_L,
+             np.empty(WS_FLOAT * n), np.empty(WS_UINT8 * n, dtype=np.uint8))
+
+
+@njit(cache=True)
 def rpa_batch(L, m, r, nmax, theta):
     """Decode a batch of LLR vectors (B, 2**m) with soft RPA."""
     B = L.shape[0]
     n = 1 << m
     C = np.empty((B, n), dtype=np.uint8)
     Lo = np.empty((B, n))
+    wf = np.empty(WS_FLOAT * n)
+    wu = np.empty(WS_UINT8 * n, dtype=np.uint8)
     for b in range(B):
-        rpa_core(L[b], m, r, nmax, theta, C[b], Lo[b])
+        _rpa_ws(L[b], m, r, nmax, theta, C[b], Lo[b], wf, wu)
     return C, Lo
 
 
@@ -224,6 +300,8 @@ def srpa_batch(L, m, r, nmax, theta):
     n = 1 << m
     C = np.empty((B, n), dtype=np.uint8)
     Lo = np.empty((B, n))
+    wf = np.empty(WS_FLOAT * n)
+    wu = np.empty(WS_UINT8 * n, dtype=np.uint8)
     for b in range(B):
-        srpa_core(L[b], m, r, nmax, theta, C[b], Lo[b])
+        _srpa_ws(L[b], m, r, nmax, theta, C[b], Lo[b], wf, wu)
     return C, Lo
