@@ -1,0 +1,22 @@
+# environments
+.venv/
+venv/
+
+# python / numba caches
+__pycache__/
+*.py[cod]
+*.nbi
+*.nbc
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+
+# scratch output (final results and figures are committed under results/)
+results/scratch/
+*.log
